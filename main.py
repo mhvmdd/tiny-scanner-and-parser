@@ -1,80 +1,71 @@
+
+import os
 import sys
-from scanner.scanner import Scanner
-from scanner.input_reader import InputReader
-from scanner.output_writer import write_tokens
-from scanner.errors import (
-    ScannerError,
-    InvalidCharError,
-    InvalidIdentifierError,
-    UnterminatedComment,
-    InvalidCharacterError,
-    UnterminatedCommentError,
-    skip_whitespace_and_comments,
-    skip_ignored,
-    skipWhitespaceAndComments,
-    skip_whitespace_and_comment,
-    check_source,
-    scan_text,
-    fix_case,
-)
+
+from parser.parser import Parser
+from parser.token_stream import TokenStream
+from parser.tree_visualizer import build_visual_tree
+from scanner.errors import check_source, scan_text
 
 
-def report_error(err, tokens):
-    print(str(err))
-    print(str(err), file=sys.stderr)
-    write_tokens(tokens, "tokens_output.txt", error=str(err))
+USAGE = "Usage: python main.py <file.tiny | file.txt>"
+
+
+def read_text(path):
+    # utf-8-sig also accepts normal UTF-8 files without a BOM.
+    with open(path, "r", encoding="utf-8-sig") as file:
+        return file.read()
+
+
+def load_tokens(path):
+    """Load tokens from a .tiny source file or from a token-list .txt file."""
+    text = read_text(path)
+
+    if path.lower().endswith(".tiny"):
+        problem = check_source(text, path)
+
+        if problem is not None:
+            error, _position = problem
+            raise error
+
+        # scan_text runs the scanner and fixes keyword case.
+        return scan_text(text)
+
+    # Member 1's TokenStream reads the "value, TYPE" text format.
+    return TokenStream.from_text(text)
+
+
+def print_tree(node, indent=0):
+    print("  " * indent + node.label)
+
+    for child in node.children:
+        print_tree(child, indent + 1)
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: python main.py <input.tiny>")
-        return
+    if len(sys.argv) != 2:
+        print(USAGE)
+        return 0
 
-    filename = sys.argv[1]
+    path = sys.argv[1]
+
+    if not os.path.isfile(path):
+        print(f"File not found: {path}")
+        return 1
 
     try:
-        with open(filename, "r", encoding="utf-8") as f:
-            src = f.read()
-    except FileNotFoundError:
-        print("File not found.")
-        return
-    except Exception as e:
-        print("Error:", e)
-        return
+        tokens = load_tokens(path)
+        ast_root = Parser(tokens).parse()
+    except Exception as error:
+        print("Rejected")
+        print(error)
+        return 1
 
-    # One pass over the whole source: invalid characters, capitalised
-    # reserved words and unterminated comments are all detected here.
-    found = check_source(src, filename)
-    if found is not None:
-        err, pos = found
-        # Only the tokens before the error are valid output.
-        report_error(err, scan_text(src[:pos]))
-        return
-
-    reader = InputReader(filename)
-    scanner = Scanner(reader)
-    tokens = []
-    err = None
-    while True:
-        try:
-            token = scanner.get_token()
-        except ScannerError as e:
-            err = e
-            break
-        except Exception as e:
-            err = e
-            break
-        if token is None:
-            break
-        tokens.append(token)
-    fix_case(tokens)
-
-    if err is None:
-        write_tokens(tokens, "tokens_output.txt")
-        print("Done. Tokens saved to tokens_output.txt")
-    else:
-        report_error(err, tokens)
+    print("Accepted")
+    print()
+    print_tree(build_visual_tree(ast_root))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
