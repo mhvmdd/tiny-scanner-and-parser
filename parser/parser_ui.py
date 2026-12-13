@@ -5,6 +5,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from parser.parser import Parser
 from parser.token_stream import TokenStream
+from parser.tree_visualizer import TreeVisualizer
 from scanner.errors import ScannerError, check_source, fix_case
 from scanner.input_reader import InputReader
 from scanner.scanner import Scanner
@@ -249,8 +250,9 @@ class TinyParserUI(tk.Frame):
     def _render_tree(self, ast_root):
         self.clear_tree()
         self.tree_placeholder.pack_forget()
-        # TODO instantiate tree_visualizer.py widget inside
-        # self.tree_container, assign it to self.tree_widget, pack it, and draw ast_root.
+        self.tree_widget = TreeVisualizer(self.tree_container)
+        self.tree_widget.pack(fill=tk.BOTH, expand=True)
+        self.tree_widget.draw(ast_root)
 
     def _on_parse_success(self, ast_root):
         self.set_status("accepted")
