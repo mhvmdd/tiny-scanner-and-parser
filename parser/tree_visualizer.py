@@ -59,9 +59,22 @@ class VisualNode:
 
     @property
     def label(self):
+        """One-line label (used by the text tree in main.py)."""
+        if self.value is None:
+            return self.title
+        return f"{self.title} ({self.value})"
+
+    @property
+    def canvas_label(self):
+        """Two-line label used when drawing on the canvas."""
         if self.value is None:
             return self.title
         return f"{self.title}\n({self.value})"
+
+    @property
+    def children(self):
+        """All child nodes in order (kept so the text printer still works)."""
+        return [member for group in self.groups for member in group]
 
 
 # ------------------------------------------------------- AST -> visual nodes
@@ -76,6 +89,9 @@ def build_visual_tree(node):
 
     if isinstance(node, VisualNode):
         return node
+
+    if isinstance(node, ProgramNode):
+        return VisualNode("stmt", "program", None, [_seq(node.statements)])
 
     if isinstance(node, AssignNode):
         return VisualNode(
@@ -264,7 +280,7 @@ class TreeVisualizer(tk.Frame):
                 )
 
             self.canvas.create_text(
-                cx, cy, text=node.label, font=FONT, fill=TEXT,
+                cx, cy, text=node.canvas_label, font=FONT, fill=TEXT,
                 justify="center", width=NODE_W - 10,
             )
 
