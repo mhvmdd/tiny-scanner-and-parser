@@ -1,0 +1,10 @@
+{ Sample TINY program: computes factorial of n }
+read n;
+if 0 < n then
+    fact := 1;
+    repeat
+        fact := fact * n;
+        n := n - 1
+    until n = 0;
+    write fact
+end

@@ -1,0 +1,3 @@
+x, IDENTIFIER
++, PLUS
+5, NUMBER
