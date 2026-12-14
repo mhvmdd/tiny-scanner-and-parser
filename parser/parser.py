@@ -1,8 +1,8 @@
-from scanner.tokens import TokenType 
-from .token_stream import TokenStream
-from .ast_nodes import ProgramNode
-from .parser_stmts import parse_stmt_sequence
-
+from scanner.tokens import TokenType
+from parser.token_stream import TokenStream
+from parser.ast_nodes import ProgramNode
+from parser.parser_stmts import parse_stmt_sequence
+from parser.parser_errors import ParserSyntaxError
 class Parser:
     def __init__(self, tokens):
         if isinstance(tokens, TokenStream):
@@ -28,11 +28,12 @@ class Parser:
          return token is not None
 
     def expect(self, expected_type :TokenType):
-        try:
-            return self.stream.expect(expected_type)
+        token = self.current_token()
 
-        except ValueError as error:
-            raise SyntaxError(str(error))
+        if token is None or token.type != expected_type:
+            raise ParserSyntaxError.expected(expected_type.name, token)
+
+        return self.advance()
 
     def parse(self):
         statements = parse_stmt_sequence(self)
@@ -40,10 +41,7 @@ class Parser:
         if not self.stream.is_at_end():
             token = self.current_token()
 
-            raise SyntaxError(
-                f"Unexpected token: {token.value} "
-                f"({token.type.name})"
-            )
+            raise ParserSyntaxError.trailing(token)
 
         return ProgramNode(statements = statements)
     
