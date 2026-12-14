@@ -40,6 +40,23 @@ def parse_stmt_sequence(parser,stop_tokens=None):
             error(parser, "a statement after semicolon")
 
         statements.append(parse_statement(parser))
+
+ # Check for a missing semicolon
+    token = parser.current_token()
+
+    statement_starts = {
+        TokenType.IDENTIFIER,
+        TokenType.IF,
+        TokenType.REPEAT,
+        TokenType.READ,
+        TokenType.WRITE
+    }
+
+    if token is not None and token.type in statement_starts:
+        raise ParserSyntaxError(
+            f"Missing semicolon before {token.value!r} "
+            f"({token.type.name})."
+        )  
     return statements
 
 def parse_statement(parser):
