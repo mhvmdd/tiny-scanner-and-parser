@@ -99,13 +99,24 @@ def read_input_file(path):
     return validate_input(text)
 
 
-# GUI Error Dialog 
 
+# GUI Error Dialog 
 def show_error_dialog(err, parent=None):
     from tkinter import messagebox
 
-    if isinstance(err, ParserError):
+    try:
+        from scanner.errors import ScannerError
+    except ImportError:
+        ScannerError = ()
+
+    if isinstance(err, (ParserError, ParserSyntaxError)):
         title, message = err.get_title(), str(err)
+    elif isinstance(err, ScannerError):
+        title, message = "Scanner Error", str(err)
+    elif isinstance(err, SyntaxError):
+        title, message = "Syntax Error", str(err)
+    elif isinstance(err, ValueError):
+        title, message = "Input / Token Error", str(err)
     else:
         title, message = "Unexpected Error", f"{type(err).__name__}: {err}"
 
