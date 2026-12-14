@@ -1,12 +1,19 @@
 import os
 import tempfile
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from parser.parser import Parser
 from parser.token_stream import TokenStream
 from parser.tree_visualizer import TreeVisualizer
-from scanner.errors import ScannerError, check_source, fix_case
+from parser.parser_errors import (
+    ParserInputError,
+    ParserSyntaxError,
+    read_input_file,
+    show_error_dialog,
+    validate_input
+)
+from scanner.errors import check_source, fix_case
 from scanner.input_reader import InputReader
 from scanner.scanner import Scanner
 
@@ -152,19 +159,10 @@ class TinyParserUI(tk.Frame):
             filetypes = [("Tiny files", "*.tiny"), ("All files", "*.*")]
 
         path = filedialog.askopenfilename(filetypes=filetypes)
-        if not path:
-            messagebox.showerror("Error", "No file selected.")
-            return
-
-        if not os.path.isfile(path):
-            messagebox.showerror("Error", f"Invalid file path:\n{path}")
-            return
-
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                content = f.read()
-        except (OSError, UnicodeDecodeError) as e:
-            messagebox.showerror("File Error", f"Could not read file:\n{e}")
+        try: 
+            content = read_input_file(path)
+        except ParserInputError as e:
+            show_error_dialog(e, parent=self)
             return
 
         self.input_text.delete("1.0", tk.END)
@@ -174,11 +172,10 @@ class TinyParserUI(tk.Frame):
 
     def run_action(self):
         text = self.input_text.get("1.0", "end-1c")
-        if not text.strip():
-            self._handle_error(
-                "Input is empty. Paste input or load a file first.",
-                title="Input Error",
-            )
+        try:
+            validate_input(text)
+        except ParserInputError as e:
+            self._handle_error(e)
             return
 
         if self.mode_var.get() == self.MODE_TOKEN_LIST:
@@ -190,7 +187,7 @@ class TinyParserUI(tk.Frame):
         try:
             tokens = self._parse_token_text(text)
             if not tokens:
-                raise ValueError("No tokens found in input.")
+                raise ParserSyntaxError.no_tokens()
             self.tokens_list = tokens
             ast_root = self._parse_tokens(tokens)
         except Exception as e:
@@ -203,7 +200,7 @@ class TinyParserUI(tk.Frame):
         try:
             tokens = self._scan_source(text)
             if not tokens:
-                raise ValueError("No tokens found in input.")
+                raise ParserSyntaxError.no_tokens()
             self.tokens_list = tokens
             ast_root = self._parse_tokens(tokens)
         except Exception as e:
@@ -258,20 +255,7 @@ class TinyParserUI(tk.Frame):
         self.set_status("accepted")
         self._render_tree(ast_root)
 
-    def _handle_error(self, err, title=None):
+    def _handle_error(self, err):
         self.clear_tree()
-        msg = str(err)
-
-        if title is None:
-            if isinstance(err, ScannerError):
-                title = "Scanner Error"
-            elif isinstance(err, SyntaxError):
-                title = "Syntax Error"
-            elif isinstance(err, ValueError):
-                title = "Input / Token Error"
-            else:
-                title = "Parser Error"
-
-        self.set_status("rejected", msg)
-        # TODO replace with parser_errors.py error dialog once pushed.
-        messagebox.showerror(title, msg)
+        self.set_status("rejected", str(err))
+        show_error_dialog(err, parent=self)
