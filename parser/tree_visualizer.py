@@ -14,104 +14,178 @@ from parser.ast_nodes import (
 from parser.canvas_controls import CanvasControls
 
 
-NODE_WIDTH = 100
-NODE_HEIGHT = 36
-X_GAP = 20
-Y_GAP = 75
+# ---------------------------------------------------------------- layout size
+NODE_W = 96          # width of every node (rectangle or ellipse)
+NODE_H = 48          # height of every node
+CHAIN_GAP = 40       # horizontal gap between statements of the same sequence
+GROUP_GAP = 24       # horizontal gap between different child groups
+Y_GAP = 85           # vertical distance between levels
 MARGIN = 40
-FONT = ("Consolas", 10)
+
+# ---------------------------------------------------------------------- style
+FONT = ("Consolas", 9)
+EDGE = "#94a3b8"
+TEXT = "#0f172a"
+OUTLINE = "#334155"
+PARENT_FILL = "#dbeafe"   # node that has children
+LEAF_FILL = "#fef3c7"     # node without children
 
 
 class VisualNode:
-    """Small tree used only for drawing. It keeps the layout code simple."""
+    """
+    Node used only for drawing.
 
-    def __init__(self, label, children=None):
-        self.label = str(label)
-        self.children = list(children or [])
+    kind   : "stmt" (drawn as rectangle) or "expr" (drawn as ellipse)
+    title  : first line of the label   (assign, op, id, const ...)
+    value  : second line, shown in brackets (fact, <, 0 ...) or None
+    groups : list of child groups. Each group is a list of VisualNodes that
+             are drawn side by side and joined by a horizontal line
+             (a statement sequence). Single children are a group of one.
+    """
+
+    def __init__(self, kind, title, value=None, groups=None):
+        self.kind = kind
+        self.title = str(title)
+        self.value = None if value is None else str(value)
+        self.groups = [g for g in (groups or []) if g]
+
+        # filled in by the layout code
+        self.block_w = 0
+        self.rel_x = 0
+        self.child_off = 0
+        self.group_widths = []
+        self.x = 0
+        self.y = 0
+
+    @property
+    def label(self):
+        if self.value is None:
+            return self.title
+        return f"{self.title}\n({self.value})"
+
+
+# ------------------------------------------------------- AST -> visual nodes
+def _seq(statements):
+    return [build_visual_tree(s) for s in (statements or [])]
 
 
 def build_visual_tree(node):
-    """Convert the project AST classes into a simple label/children tree."""
+    """Convert one project AST node into a VisualNode."""
     if node is None:
         return None
 
     if isinstance(node, VisualNode):
         return node
 
-    if isinstance(node, ProgramNode):
-        return VisualNode(
-            "program",
-            [build_visual_tree(statement) for statement in node.statements],
-        )
-
     if isinstance(node, AssignNode):
         return VisualNode(
-            "assign",
-            [
-                VisualNode(node.identifier),
-                build_visual_tree(node.expression),
-            ],
+            "stmt", "assign", node.identifier,
+            [[build_visual_tree(node.expression)]],
         )
 
     if isinstance(node, ReadNode):
-        return VisualNode("read", [VisualNode(node.identifier)])
+        return VisualNode("stmt", "read", node.identifier)
 
     if isinstance(node, WriteNode):
-        return VisualNode("write", [build_visual_tree(node.expression)])
+        return VisualNode(
+            "stmt", "write", None, [[build_visual_tree(node.expression)]]
+        )
 
     if isinstance(node, IfNode):
-        children = [
-            build_visual_tree(node.condition),
-            VisualNode(
-                "then",
-                [build_visual_tree(statement) for statement in node.then_body],
-            ),
-        ]
-
-        if node.else_body:
-            children.append(
-                VisualNode(
-                    "else",
-                    [
-                        build_visual_tree(statement)
-                        for statement in node.else_body
-                    ],
-                )
-            )
-
-        return VisualNode("if", children)
+        return VisualNode(
+            "stmt", "if", None,
+            [
+                [build_visual_tree(node.condition)],
+                _seq(node.then_body),
+                _seq(node.else_body) if node.else_body else [],
+            ],
+        )
 
     if isinstance(node, RepeatNode):
         return VisualNode(
-            "repeat",
-            [
-                VisualNode(
-                    "body",
-                    [build_visual_tree(statement) for statement in node.body],
-                ),
-                VisualNode("until", [build_visual_tree(node.condition)]),
-            ],
+            "stmt", "repeat", None,
+            [_seq(node.body), [build_visual_tree(node.condition)]],
         )
 
     if isinstance(node, BinaryOpNode):
         return VisualNode(
-            node.operator,
-            [
-                build_visual_tree(node.left),
-                build_visual_tree(node.right),
-            ],
+            "expr", "op", node.operator,
+            [[build_visual_tree(node.left)], [build_visual_tree(node.right)]],
         )
 
     if isinstance(node, NumberNode):
-        return VisualNode(node.value)
+        return VisualNode("expr", "const", node.value)
 
     if isinstance(node, IdentifierNode):
-        return VisualNode(node.name)
+        return VisualNode("expr", "id", node.name)
 
     # Safe fallback for any extra node type added later.
-    return VisualNode(str(node))
+    return VisualNode("expr", str(node))
 
 
+def build_visual_chain(ast_root):
+    """Top level statements of the program, as one horizontal chain."""
+    if isinstance(ast_root, ProgramNode):
+        return _seq(ast_root.statements)
+    visual = build_visual_tree(ast_root)
+    return [visual] if visual else []
+
+
+# --------------------------------------------------------------------- layout
+def measure(node):
+    """Bottom-up pass: work out how wide the node's whole block is."""
+    node.group_widths = []
+    for group in node.groups:
+        width = 0
+        for member in group:
+            measure(member)
+            width += member.block_w
+        width += CHAIN_GAP * (len(group) - 1)
+        node.group_widths.append(width)
+
+    if node.groups:
+        children_w = sum(node.group_widths) + GROUP_GAP * (len(node.groups) - 1)
+    else:
+        children_w = 0
+
+    node.block_w = max(NODE_W, children_w)
+    node.child_off = (node.block_w - children_w) / 2
+
+    if node.groups:
+        # centre the node above the first node of each child group
+        head_centres = []
+        cursor = node.child_off
+        for group, width in zip(node.groups, node.group_widths):
+            head_centres.append(cursor + group[0].rel_x)
+            cursor += width + GROUP_GAP
+        node.rel_x = sum(head_centres) / len(head_centres)
+    else:
+        node.rel_x = node.block_w / 2
+
+
+def place(node, left, depth):
+    """Top-down pass: turn the relative positions into absolute ones."""
+    node.x = left + node.rel_x
+    node.y = depth * Y_GAP
+
+    cursor = left + node.child_off
+    for group, width in zip(node.groups, node.group_widths):
+        x = cursor
+        for member in group:
+            place(member, x, depth + 1)
+            x += member.block_w + CHAIN_GAP
+        cursor += width + GROUP_GAP
+
+
+def layout_chain(chain):
+    x = 0
+    for node in chain:
+        measure(node)
+        place(node, x, 0)
+        x += node.block_w + CHAIN_GAP
+
+
+# -------------------------------------------------------------------- widget
 class TreeVisualizer(tk.Frame):
     def __init__(self, parent):
         super().__init__(parent)
@@ -121,8 +195,6 @@ class TreeVisualizer(tk.Frame):
         self.canvas = self.controls.canvas
 
         self.root_node = None
-        self.positions = {}
-        self.next_leaf_x = 0
 
     def draw(self, ast_root):
         """Clear the canvas and draw a complete syntax tree."""
@@ -132,89 +204,69 @@ class TreeVisualizer(tk.Frame):
         self.controls.reset_view()
         self.canvas.delete("all")
 
-        visual_root = build_visual_tree(ast_root)
-        if visual_root is None:
+        chain = build_visual_chain(ast_root)
+        if not chain:
             self.controls.update_scroll_region()
             return
 
-        self.positions = {}
-        self.next_leaf_x = 0
-        self._place(visual_root, 0)
+        layout_chain(chain)
 
-        self._draw_edges(visual_root)
-        self._draw_nodes(visual_root)
+        self._draw_edges(chain)
+        self._draw_nodes(chain)
 
         self.controls.update_scroll_region()
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
 
-    def _place(self, node, depth):
-        """Put leaves side by side and centre every parent above its children."""
-        if node.children:
-            for child in node.children:
-                self._place(child, depth + 1)
+    # ------------------------------------------------------------- drawing
+    def _cx(self, node):
+        return MARGIN + node.x
 
-            first_x = self.positions[id(node.children[0])][0]
-            last_x = self.positions[id(node.children[-1])][0]
-            x = (first_x + last_x) / 2
-        else:
-            x = self.next_leaf_x
-            self.next_leaf_x += NODE_WIDTH + X_GAP
+    def _cy(self, node):
+        return MARGIN + NODE_H / 2 + node.y
 
-        self.positions[id(node)] = (x, depth * Y_GAP)
+    def _line(self, x1, y1, x2, y2):
+        self.canvas.create_line(x1, y1, x2, y2, fill=EDGE, width=1.5)
 
-    def _box(self, node):
-        x, y = self.positions[id(node)]
-        centre_x = MARGIN + x
-        centre_y = MARGIN + y
-
-        return (
-            centre_x - NODE_WIDTH / 2,
-            centre_y - NODE_HEIGHT / 2,
-            centre_x + NODE_WIDTH / 2,
-            centre_y + NODE_HEIGHT / 2,
-        )
-
-    def _draw_edges(self, node):
-        parent_left, parent_top, parent_right, parent_bottom = self._box(node)
-        parent_x = (parent_left + parent_right) / 2
-
-        for child in node.children:
-            child_left, child_top, child_right, child_bottom = self._box(child)
-            child_x = (child_left + child_right) / 2
-
-            self.canvas.create_line(
-                parent_x,
-                parent_bottom,
-                child_x,
-                child_top,
-                fill="#94a3b8",
-                width=1,
+    def _draw_edges(self, chain):
+        # statements of one sequence: horizontal line between neighbours
+        for current, nxt in zip(chain, chain[1:]):
+            self._line(
+                self._cx(current) + NODE_W / 2, self._cy(current),
+                self._cx(nxt) - NODE_W / 2, self._cy(nxt),
             )
 
-            self._draw_edges(child)
+        for node in chain:
+            for group in node.groups:
+                head = group[0]
+                # parent -> first node of the group
+                self._line(
+                    self._cx(node), self._cy(node) + NODE_H / 2,
+                    self._cx(head), self._cy(head) - NODE_H / 2,
+                )
+                self._draw_edges(group)
 
-    def _draw_nodes(self, node):
-        left, top, right, bottom = self._box(node)
-        fill = "#dbeafe" if node.children else "#fef3c7"
+    def _draw_nodes(self, chain):
+        for node in chain:
+            cx, cy = self._cx(node), self._cy(node)
+            box = (cx - NODE_W / 2, cy - NODE_H / 2,
+                   cx + NODE_W / 2, cy + NODE_H / 2)
 
-        self.canvas.create_rectangle(
-            left,
-            top,
-            right,
-            bottom,
-            fill=fill,
-            outline="#334155",
-        )
+            fill = PARENT_FILL if node.groups else LEAF_FILL
 
-        self.canvas.create_text(
-            (left + right) / 2,
-            (top + bottom) / 2,
-            text=node.label,
-            font=FONT,
-            fill="#0f172a",
-            width=NODE_WIDTH - 10,
-        )
+            if node.kind == "stmt":
+                self.canvas.create_rectangle(
+                    *box, fill=fill, outline=OUTLINE
+                )
+            else:
+                self.canvas.create_oval(
+                    *box, fill=fill, outline=OUTLINE
+                )
 
-        for child in node.children:
-            self._draw_nodes(child)
+            self.canvas.create_text(
+                cx, cy, text=node.label, font=FONT, fill=TEXT,
+                justify="center", width=NODE_W - 10,
+            )
+
+            for group in node.groups:
+                self._draw_nodes(group)
