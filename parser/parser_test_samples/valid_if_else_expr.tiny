@@ -1,0 +1,12 @@
+read a;
+read b;
+if a < b then
+    res := (a + b) * 2 - 4 / 2
+else
+    if a = b then
+        res := a * a
+    else
+        res := a - b
+    end
+end;
+write res

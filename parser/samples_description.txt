@@ -1,0 +1,64 @@
+TINY Parser Test Samples - File Guide
+=====================================
+
+Valid TINY Source Files (.tiny)
+-------------------------------
+1. valid_simple.tiny
+   A minimal valid TINY program with a read statement followed by a write statement using a simple addition expression.
+
+2. valid_factorial.tiny
+   A complete factorial program that tests comments ({...}), read, if...then...end, assignment (:=), repeat...until, multiplication/subtraction, and write.
+
+3. valid_if_else_expr.tiny
+   Tests nested if...then...else...end blocks, comparison operators (<, =), parentheses, and arithmetic operator precedence (+, -, *, /).
+
+
+Valid Token List Files (.txt)
+-----------------------------
+4. valid_tokens_if.txt
+   Pre-scanned token list representing a valid read statement followed by an if...then...end block.
+
+5. valid_tokens_repeat.txt
+   Pre-scanned token list representing an assignment, a repeat...until loop, and a write statement.
+
+
+Invalid Syntax - TINY Source Files (.tiny)
+------------------------------------------
+6. invalid_missing_end.tiny
+   Contains an if...then statement without a closing "end" keyword; should trigger a Syntax Error.
+
+7. invalid_missing_until.tiny
+   Contains a repeat block without a closing "until <exp>" clause; should trigger a Syntax Error.
+
+8. invalid_trailing_token.tiny
+   Has a valid program followed by an extra unexpected identifier ("extra"); should trigger a Syntax Error.
+
+9. invalid_unmatched_paren.tiny
+   Contains an opening "(" without a matching ")"; should trigger a Syntax Error.
+
+
+Invalid Syntax - Token List Files (.txt)
+----------------------------------------
+10. invalid_tokens_missing_then.txt
+    Token list for an if statement that is missing the THEN token; should trigger a Syntax Error.
+
+11. invalid_tokens_bad_assign.txt
+    Token list with an identifier followed by PLUS instead of ASSIGN (:=); should trigger a Syntax Error.
+
+
+Error-Handling Samples
+--------------------------------
+12. error_empty.txt
+    A completely empty file (0 bytes) to test empty-input error handling.
+
+13. error_whitespace.tiny
+    Contains only spaces and newlines to test blank-input error handling.
+
+14. error_malformed_token_no_comma.txt
+    Contains a token line missing the required comma separator ("read READ"); should trigger an Input / Token Error.
+
+15. error_unknown_token_type.txt
+    Contains an unrecognized token type ("UNKNOWN_TYPE"); should trigger an Input / Token Error.
+
+16. error_scanner_unclosed_comment.tiny
+    Contains an unclosed "{" comment in TINY source mode; should trigger a Scanner Error.

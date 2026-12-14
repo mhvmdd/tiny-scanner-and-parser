@@ -1,0 +1,7 @@
+if, IF
+x, IDENTIFIER
+<, LESSTHAN
+5, NUMBER
+write, WRITE
+x, IDENTIFIER
+end, END
